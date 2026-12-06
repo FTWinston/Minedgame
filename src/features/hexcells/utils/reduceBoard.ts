@@ -193,6 +193,9 @@ export interface ImprovementOptions extends ReductionOptions {
 
     /** Time (as from Date.now) after which to stop, even if iterations remain. */
     deadline?: number;
+
+    /** Stop once the board scores at least this much. */
+    targetScore?: number;
 }
 
 /**
@@ -209,6 +212,10 @@ export function improveBoard(
 
     for (let iteration = 0; iteration < options.iterations; iteration++) {
         if (options.deadline !== undefined && Date.now() > options.deadline) {
+            break;
+        }
+
+        if (options.targetScore !== undefined && best.result.score >= options.targetScore) {
             break;
         }
 

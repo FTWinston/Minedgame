@@ -36,6 +36,9 @@ export interface GenerationConfig extends ShapeConfig {
     /** The highest difficulty score the puzzle may have. */
     maxScore?: number;
 
+    /** Stop looking for a harder puzzle once one scores at least this much. */
+    targetScore?: number;
+
     /** How many ways of removing information to compare at each step. Higher values make harder puzzles, more slowly. */
     lookahead?: number;
 
@@ -258,6 +261,7 @@ export function generateBoard(config: GenerationConfig): GeneratedBoard {
         ...reductionOptions,
         iterations: config.iterations ?? 0,
         deadline: config.deadline,
+        targetScore: config.targetScore,
     });
 
     // Solve once more, for the hint order.

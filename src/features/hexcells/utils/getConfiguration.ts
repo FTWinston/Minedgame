@@ -6,7 +6,7 @@ import { GenerationConfig } from './generateBoard';
  * any the puzzle doesn't need gets taken away again, so these shape the look of a puzzle more than its difficulty.
  */
 export function getConfiguration(random = new Random()): GenerationConfig {
-    const config: Omit<Required<GenerationConfig>, 'seed' | 'maxDeductionLevel' | 'maxScore' | 'lookahead' | 'iterations' | 'deadline'> = {
+    const config: Omit<Required<GenerationConfig>, 'seed' | 'maxDeductionLevel' | 'maxScore' | 'targetScore' | 'lookahead' | 'iterations' | 'deadline'> = {
         orientation: 'portrait',
         numCells: 50,
         gapFraction: random.getFloat(0.08, 0.4),
