@@ -1,3 +1,8 @@
+# Declared here (and in package.json) so Netlify uses this version rather than the older one installed through its UI,
+# which doesn't support Node 20 or later.
+[[plugins]]
+package = "@netlify/plugin-lighthouse"
+
 [functions]
 directory = "functions"
 [functions."generate"]
