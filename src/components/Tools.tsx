@@ -15,6 +15,9 @@ import Tooltip from '@mui/material/Tooltip';
 
 interface Props {
     bombsLeft: number;
+
+    /** Highlight the bombs remaining, because the current hint's explanation needs it. */
+    highlightBombsLeft?: boolean;
     errors: number;
     hintsUsed: number;
     currentStage: number;
@@ -104,8 +107,8 @@ export const Tools: React.FC<Props> = props => {
                 <RowContent>
                     <Tooltip describeChild title={t('bombsLeft')}>
                         <BorderlessChip
-                            color="primary"
-                            variant="outlined"
+                            color={props.highlightBombsLeft ? 'success' : 'primary'}
+                            variant={props.highlightBombsLeft ? 'filled' : 'outlined'}
                             icon={<BombIcon fontSize="large" />}
                             label={props.bombsLeft.toString()}
                         />

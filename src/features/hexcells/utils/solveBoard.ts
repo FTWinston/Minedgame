@@ -57,6 +57,16 @@ export interface SolveResult extends DifficultyRating {
     hints: number[];
 }
 
+export interface HintExplanation {
+    /** Board indexes of the clues that, considered together, resolve the cell. */
+    clueIndexes: number[];
+
+    /** Whether the number of bombs remaining is also needed. */
+    usesBombCount: boolean;
+
+    level: DeductionLevel;
+}
+
 export interface SolvableBoard {
     columns: number;
 
@@ -99,6 +109,9 @@ const enum State {
 }
 
 interface SolverClue {
+    /** Board index of the clue cell itself. */
+    index: number;
+
     /** Board index of every position this clue counts. null where there is no cell. */
     slots: Array<number | null>;
     loop: boolean;
@@ -128,7 +141,7 @@ class Solver {
             if (cell === null) {
                 return State.None;
             }
-            if (cell.type === CellType.Obscured) {
+            if (cell.type === CellType.Obscured || cell.type === CellType.Hint) {
                 return State.Obscured;
             }
             return cell.type === CellType.Bomb ? State.Bomb : State.Empty;
@@ -174,6 +187,7 @@ class Solver {
         slots = slots.map(slot => slot === null || this.state[slot] === State.None ? null : slot);
 
         this.clues.push({
+            index,
             slots,
             loop: cell.type === CellType.AdjacentClue,
             countType: cell.countType,
@@ -478,6 +492,12 @@ class Solver {
      * and those other cells are resolved too if that forces them.
      */
     private addForced(results: Deductions, clues: SolverClue[], useCount = false) {
+        this.getForced(clues, useCount)?.forEach((isBomb, index) => results.set(index, isBomb));
+    }
+
+    /** Every cell forced by the given clues (and optionally the bomb count), as for addForced. Null if the search ran out of budget. */
+    private getForced(clues: SolverClue[], useCount = false): Deductions | null {
+        const results: Deductions = new Map();
         const cells = [...new Set(clues.flatMap(clue => clue.obscured))];
         const canBomb = new Array<boolean>(cells.length).fill(false);
         const canEmpty = new Array<boolean>(cells.length).fill(false);
@@ -514,7 +534,7 @@ class Solver {
         });
 
         if (!completed) {
-            return;
+            return null;
         }
 
         for (let i = 0; i < cells.length; i++) {
@@ -531,6 +551,120 @@ class Solver {
                 }
             });
         }
+
+        return results;
+    }
+
+    /**
+     * Find the easiest reasoning that resolves the given cell: the fewest clues, and whether the bomb count is needed.
+     * Tries each level of deduction in turn, as the solver would, but only looks for ways of resolving this one cell.
+     */
+    explain(target: number): HintExplanation | null {
+        this.refreshClues();
+        const active = this.activeClues;
+
+        const forces = (clues: SolverClue[], useCount: boolean) => this.getForced(clues, useCount)?.has(target) ?? false;
+        const explanation = (clues: SolverClue[], usesBombCount: boolean, level: DeductionLevel): HintExplanation => ({
+            clueIndexes: clues.map(clue => clue.index),
+            usesBombCount,
+            level,
+        });
+
+        // Drop any clue that isn't needed, so the explanation highlights as little as possible.
+        const minimise = (clues: SolverClue[], useCount: boolean) => {
+            const needed = [...clues];
+            for (const clue of clues) {
+                const without = needed.filter(other => other !== clue);
+                if (forces(without, useCount)) {
+                    needed.splice(needed.indexOf(clue), 1);
+                }
+            }
+            return needed;
+        };
+
+        const touching = active.filter(clue => clue.obscured.includes(target));
+
+        for (const clue of touching) {
+            if (clue.remaining === 0 || clue.remaining === clue.obscured.length) {
+                return explanation([clue], false, DeductionLevel.Trivial);
+            }
+        }
+
+        if (this.bombsRemaining === 0 || this.bombsRemaining === this.numObscured) {
+            return explanation([], true, DeductionLevel.Pattern);
+        }
+
+        for (const clue of touching) {
+            if (clue.countType !== CountType.Normal && forces([clue], false)) {
+                return explanation([clue], false, DeductionLevel.Pattern);
+            }
+        }
+
+        const neighbours = this.getClueNeighbours(active);
+        const pairs: SolverClue[][] = [];
+        active.forEach((clue, a) => neighbours[a].forEach(b => {
+            if (b > a) {
+                pairs.push([clue, active[b]]);
+            }
+        }));
+        const includesTarget = (clues: SolverClue[]) => clues.some(clue => clue.obscured.includes(target));
+
+        for (const pair of pairs) {
+            if (includesTarget(pair) && forces(pair, false)) {
+                return explanation(pair, false, DeductionLevel.Pair);
+            }
+        }
+
+        // With the bomb count, a clue can resolve cells it doesn't touch.
+        for (const clue of active) {
+            if (forces([clue], true)) {
+                return explanation([clue], true, DeductionLevel.Pair);
+            }
+        }
+
+        for (const pair of pairs) {
+            if (forces(pair, true)) {
+                return explanation(pair, true, DeductionLevel.Triple);
+            }
+        }
+
+        const seen = new Set<string>();
+        for (let a = 0; a < active.length; a++) {
+            for (const b of neighbours[a]) {
+                for (const c of new Set([...neighbours[a], ...neighbours[b]])) {
+                    if (c === a || c === b) {
+                        continue;
+                    }
+                    const key = [a, b, c].sort((x, y) => x - y).join(',');
+                    if (seen.has(key)) {
+                        continue;
+                    }
+                    seen.add(key);
+
+                    const triple = [active[a], active[b], active[c]];
+                    if (includesTarget(triple) && forces(triple, false)) {
+                        return explanation(triple, false, DeductionLevel.Triple);
+                    }
+                }
+            }
+        }
+
+        for (const component of this.getComponents(active)) {
+            if (includesTarget(component) && forces(component, false)) {
+                return explanation(minimise(component, false), false, DeductionLevel.Chain);
+            }
+        }
+
+        if (forces(active, true)) {
+            return explanation(minimise(active, true), true, DeductionLevel.Global);
+        }
+
+        // The search couldn't narrow it down: every clue, plus the bomb count.
+        if (this.findGlobal(active).has(target)) {
+            return explanation(active, true, DeductionLevel.Global);
+        }
+
+        return null;
     }
 
     /** For each active clue, the (indexes of) other active clues that share an obscured cell with it. */
@@ -746,4 +880,13 @@ export function solveBoard(board: SolvableBoard, options: SolveOptions = {}): So
         hints,
         ...rateSteps(steps),
     };
+}
+
+/**
+ * Explain how a cell can be resolved, from what the player can currently see:
+ * which clues (and whether the bomb count) let them work it out. Null if it can't be resolved yet.
+ * Hint cells are treated as obscured.
+ */
+export function explainCell(board: SolvableBoard, index: number): HintExplanation | null {
+    return new Solver(board).explain(index);
 }

@@ -1,4 +1,5 @@
 import { CellState, DisplayCellState, UnderlyingCellState } from './CellState';
+import type { HintExplanation } from '../utils/solveBoard';
 
 export interface CellBoardDefinition {
     columns: number;
@@ -14,6 +15,9 @@ interface InstanceInfo {
     hintsUsed: number;
     result?: 'success' | 'failure';
     errorIndex?: number;
+
+    /** When the hint button is pressed twice, how the hinted cell can be worked out. */
+    explanation?: HintExplanation & { index: number };
 }
 
 export interface MinimumResolvableBoardInfo {

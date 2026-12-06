@@ -12,6 +12,7 @@ interface Props extends Omit<CellBoardInfo, 'numBombs' | 'numErrors' | 'hintsUse
     onLongPress?: (cell: DisplayCellState, index: number) => void;
     revealingIndex?: number;
     highlightIndexes?: number[];
+    explainIndexes?: number[];
     style?: CSSProperties;
     errorIndex?: number;
 }
@@ -60,6 +61,8 @@ export const CellSet: React.FC<Props> = props => {
 
         const special = errorIndex === index
             ? Special.Error
+            : props.explainIndexes?.includes(index)
+            ? Special.Explain
             : cell.type === CellType.Obscured && props.revealingIndex === index || props.highlightIndexes?.includes(index)
                 ? Special.Highlight
                 : undefined;

@@ -12,6 +12,9 @@ interface Props extends Omit<CellBoardInfo, 'numBombs' | 'numErrors' | 'hintsUse
     revealCell: (index: number) => void;
     flagCell: (index: number) => void;
     errorIndex?: number;
+
+    /** Clues to highlight, because they explain the current hint. */
+    explainIndexes?: number[];
 }
 
 const gapSize = 0.025;
@@ -68,6 +71,7 @@ export const InteractiveCells: React.FC<Props> = props => {
                 style={containerStyle}
                 errorIndex={props.errorIndex}
                 highlightIndexes={focus?.targetIndexes}
+                explainIndexes={props.explainIndexes}
                 revealingIndex={revealingIndex}
                 onClick={(cell, index) => {
                     if (isObscured(cell) && !props.result) {

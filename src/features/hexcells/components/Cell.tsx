@@ -1,6 +1,6 @@
 import { PropsWithChildren } from 'react';
 import Box from '@mui/material/Box';
-import { SxProps, Theme, styled } from '@mui/material/styles';
+import { SxProps, Theme, alpha, styled } from '@mui/material/styles';
 import { useLongPress } from 'src/hooks/useLongPress';
 import { CellType, CountType, RowDirection } from '../types/CellState';
 import { isClueType } from '../utils/isClueCell';
@@ -9,6 +9,8 @@ import './Cell.css';
 export enum Special {
     Highlight = 1,
     Error = 2,
+    /** A clue that explains the current hint. */
+    Explain = 3,
 }
 
 interface Props {
@@ -140,14 +142,16 @@ const InnerFillHexagon = styled(Box,
 });
 
 const GlowHexagon = styled(Box,
-    { shouldForwardProp: (prop) => prop !== 'cellType' && prop !== 'revealing' }
-)<{ cellType: CellType, revealing: boolean }>(({ cellType, revealing }) => {
+    { shouldForwardProp: (prop) => prop !== 'cellType' && prop !== 'revealing' && prop !== 'explaining' }
+)<{ cellType: CellType, revealing: boolean, explaining: boolean }>(({ cellType, revealing, explaining, theme }) => {
     let backgroundColor;
 
     if (cellType !== CellType.RowClue) {
-        backgroundColor = revealing
-            ? 'rgba(255,255,255, 0.75)'
-            : 'rgba(255,255,255, 0.15)';
+        backgroundColor = explaining
+            ? alpha(theme.palette.success.main, 0.6)
+            : revealing
+                ? 'rgba(255,255,255, 0.75)'
+                : 'rgba(255,255,255, 0.15)';
     }
 
     return {
@@ -165,8 +169,8 @@ const GlowHexagon = styled(Box,
 });
 
 const Text = styled(Box,
-    { shouldForwardProp: (prop) => prop !== 'cellType' && prop !== 'countType' && prop !== 'fullyResolved' }
-)<{ cellType: CellType, countType?: CountType, fullyResolved?: boolean }>(({ cellType, countType, fullyResolved, theme }) => {
+    { shouldForwardProp: (prop) => prop !== 'cellType' && prop !== 'countType' && prop !== 'fullyResolved' && prop !== 'explaining' }
+)<{ cellType: CellType, countType?: CountType, fullyResolved?: boolean, explaining?: boolean }>(({ cellType, countType, fullyResolved, explaining, theme }) => {
     let before, after;
 
     if (isClueType(cellType)) {
@@ -194,9 +198,12 @@ const Text = styled(Box,
 
     return {
         fontSize: '1.2em',
-        color: fullyResolved
-            ? theme.palette.text.disabled
-            : undefined,
+        // Row clues have no cell to light up, so colour their number instead.
+        color: explaining && cellType === CellType.RowClue
+            ? theme.palette.success.main
+            : fullyResolved
+                ? theme.palette.text.disabled
+                : undefined,
         textDecoration: cellType === CellType.RowClue
             ? 'underline'
             : undefined,
@@ -235,8 +242,8 @@ export const Cell: React.FC<PropsWithChildren<Props>> = props => {
             role={props.role}
         >
             <InnerFillHexagon cellType={props.cellType} direction={props.direction}>
-                <GlowHexagon cellType={props.cellType} revealing={props.special === Special.Highlight}>
-                    <Text cellType={props.cellType} countType={props.countType} fullyResolved={props.resolved}>
+                <GlowHexagon cellType={props.cellType} revealing={props.special === Special.Highlight} explaining={props.special === Special.Explain}>
+                    <Text cellType={props.cellType} countType={props.countType} fullyResolved={props.resolved} explaining={props.special === Special.Explain}>
                         {content}
                     </Text>
                 </GlowHexagon>

@@ -95,12 +95,14 @@ const HexCells: React.FC<Props> = props => {
                         flagCell={index => { enableTimer(true); gameDispatch({ type: 'flag', index }) }}
                         result={game.result}
                         errorIndex={game.errorIndex}
+                        explainIndexes={game.explanation?.clueIndexes}
                     />
                 </Box>
             </Slide>
 
             <Tools
                 bombsLeft={game.numBombs}
+                highlightBombsLeft={game.explanation?.usesBombCount}
                 errors={game.numErrors}
                 hintsUsed={game.hintsUsed}
                 currentStage={displayNumber}

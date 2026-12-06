@@ -2,6 +2,7 @@ import { UnexpectedValueError } from 'src/utils/UnexpectedValueError';
 import { CellBoard, CellBoardAction } from '../types/CellBoard';
 import { CellType, DisplayCellState } from '../types/CellState';
 import { isClueResolved, isObscured, markCluesAsResolved } from './resolved';
+import { SolvableBoard, explainCell } from './solveBoard';
 
 export function hexCellReducer(state: CellBoard, action: CellBoardAction): CellBoard | void {
     switch (action.type) {
@@ -18,6 +19,10 @@ export function hexCellReducer(state: CellBoard, action: CellBoardAction): CellB
             const underlyingState = state.underlying[action.index];
             if (underlyingState === null) {
                 return;
+            }
+
+            if (state.explanation?.index === action.index) {
+                delete state.explanation;
             }
 
             if (underlyingState.type === CellType.Bomb) {
@@ -80,6 +85,10 @@ export function hexCellReducer(state: CellBoard, action: CellBoardAction): CellB
 
             state.numBombs--;
 
+            if (state.explanation?.index === action.index) {
+                delete state.explanation;
+            }
+
             // Mark any associated clues as fully resolved.
             markCluesAsResolved(state, underlyingState.clueIndexes);
             
@@ -97,11 +106,19 @@ export function hexCellReducer(state: CellBoard, action: CellBoardAction): CellB
 
                 // When we find a still-valid hint, apply that, and remove any prior hints, as they're all no longer valid.
                 if (isObscured(hintCell)) {
-                    const notAlreadyHinted = state.cells[hintIndex]?.type !== CellType.Hint;
-                    state.cells[hintIndex] = { type: CellType.Hint };
                     state.hints.splice(0, i);
-                    if (notAlreadyHinted) {
+
+                    if (hintCell?.type !== CellType.Hint) {
+                        state.cells[hintIndex] = { type: CellType.Hint };
                         state.hintsUsed++;
+                    }
+                    else if (state.explanation?.index !== hintIndex) {
+                        // Asking for a hint again explains the current one: highlight the clues that resolve it. This counts as another hint.
+                        const explanation = explainCell(state as unknown as SolvableBoard, hintIndex);
+                        if (explanation) {
+                            state.explanation = { ...explanation, index: hintIndex };
+                            state.hintsUsed++;
+                        }
                     }
                     break;
                 }
