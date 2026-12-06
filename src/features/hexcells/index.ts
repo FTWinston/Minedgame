@@ -8,4 +8,7 @@ export { hexCellReducer } from './utils/hexCellReducer';
 export { generateBoard } from './utils/generateBoard';
 export type { GenerationConfig } from './utils/generateBoard';
 export { getConfiguration } from './utils/getConfiguration';
+export { generatePuzzle, easyTarget, hardTarget } from './utils/generatePuzzle';
+export type { DifficultyTarget } from './utils/generatePuzzle';
+export { solveBoard, DeductionLevel } from './utils/solveBoard';
 export { createCellBoardInstance } from './utils/createCellBoardInstance';

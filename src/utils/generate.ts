@@ -1,7 +1,7 @@
 import { Handler, HandlerContext, HandlerEvent } from '@netlify/functions';
 import { Octokit } from 'octokit';
 import { createTokenAuth } from '@octokit/auth-token';
-import { getConfiguration, generateBoard, GenerationConfig, CellBoardDefinition } from 'src/features/hexcells';
+import { generatePuzzle, easyTarget, hardTarget, DifficultyTarget, CellBoardDefinition } from 'src/features/hexcells';
 import { getDateString } from './getDateString';
 import { getDateForTime } from './getDateForTime';
 import { getOneDayLater } from './getOneDayLater';
@@ -17,40 +17,30 @@ export const handler: Handler = async (
     return { statusCode: 200 };
 };
 
-function generateStage(): CellBoardDefinition {
-    console.time('getting configuration');
-    let config: GenerationConfig;
-    
-    try {
-        config = getConfiguration();
-    }
-    finally {
-        console.timeEnd('getting configuration');
-    }
-
+function generateStage(target: DifficultyTarget): CellBoardDefinition {
     console.time('generating definition');
-    let definition: CellBoardDefinition;
 
     try {
-        definition = generateBoard(config);
+        return generatePuzzle(target);
     }
     finally {
         console.timeEnd('generating definition');
     }
-
-    return definition;
 }
 
 async function generateAndPush() {
     const definitions: CellBoardDefinition[] = [];
-    const numStages = 2;
+
+    // An easier puzzle first, then a hard one.
+    const targets = [easyTarget, hardTarget];
+    const numStages = targets.length;
 
     for (let stage = 1; stage <= numStages; stage++) {
         const stageDesc = `generating stage ${stage} of ${numStages}`;
         console.time(stageDesc);
         
         try {
-            definitions.push(generateStage());
+            definitions.push(generateStage(targets[stage - 1]));
         }
         catch {
             // In the event of an error, no definition was generated for this stage, so decrement the counter
