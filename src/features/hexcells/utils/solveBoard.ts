@@ -21,10 +21,10 @@ export enum DeductionLevel {
     /** Three linked clues considered together, or two together with the number of bombs remaining. */
     Triple = 4,
 
-    /** A whole chain of linked clues, four or more, considered together. */
+    /** Four to six linked clues, considered together. */
     Chain = 5,
 
-    /** Every clue on the board, plus the number of bombs remaining. */
+    /** Up to five clues anywhere on the board, plus the number of bombs remaining. */
     Global = 6,
 }
 
@@ -97,6 +97,12 @@ const levelWeights: Record<DeductionLevel, number> = {
     [DeductionLevel.Chain]: 12,
     [DeductionLevel.Global]: 15,
 };
+
+/**
+ * No single deduction may need more things than this, considered together: more is too much to hold in your head.
+ * The number of bombs remaining counts as one of them, when it's needed.
+ */
+export const maxCluesPerDeduction = 6;
 
 /** Maximum search nodes for any single enumeration. Beyond this, a deduction is treated as unavailable. */
 const searchBudget = 200_000;
@@ -362,24 +368,108 @@ class Solver {
         return results;
     }
 
+    /** Four to six linked clues together. */
     private findChains(active: SolverClue[]) {
         const results: Deductions = new Map();
 
         for (const component of this.getComponents(active)) {
             // Components of three or fewer clues were fully covered by the pair and triple checks.
             if (component.length > 3) {
-                this.addForced(results, component);
+                this.addSmallDeductions(results, component, false);
             }
         }
 
         return results;
     }
 
-    /** Use every clue, together with the number of bombs remaining. */
+    /** Up to five clues, together with the number of bombs remaining. */
     private findGlobal(active: SolverClue[]) {
         const results: Deductions = new Map();
+        this.addSmallDeductions(results, active, true);
+        return results;
+    }
 
-        const components = this.getComponents(active);
+    /**
+     * Add the cells that some small enough set of the given clues can resolve: within maxCluesPerDeduction, counting the bomb count if used.
+     * Every cell the whole set resolves is checked, and whatever the small set that explains it also resolves is added too.
+     */
+    private addSmallDeductions(results: Deductions, pool: SolverClue[], useCount: boolean) {
+        const forcedByAll = this.getForced(pool, useCount);
+        if (!forcedByAll) {
+            return;
+        }
+
+        for (const target of forcedByAll.keys()) {
+            if (results.has(target)) {
+                continue;
+            }
+
+            const clues = this.findSmallestClueSet(target, pool, useCount);
+            if (clues && clues.length + (useCount ? 1 : 0) <= maxCluesPerDeduction) {
+                this.addForced(results, clues, useCount);
+            }
+        }
+    }
+
+    /**
+     * Find a minimal set of the given clues that resolves the target cell, preferring clues close to it,
+     * so the reasoning stays local. Null if even the whole pool doesn't resolve it.
+     */
+    private findSmallestClueSet(target: number, pool: SolverClue[], useCount: boolean): SolverClue[] | null {
+        const forces = (clues: SolverClue[]) => this.getForced(clues, useCount)?.has(target) ?? false;
+
+        // How many steps (through shared cells) each clue is from the target.
+        const neighbours = this.getClueNeighbours(pool);
+        const distance = pool.map(clue => clue.obscured.includes(target) ? 0 : Infinity);
+        const queue = distance.flatMap((d, i) => d === 0 ? [i] : []);
+        while (queue.length > 0) {
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+            const current = queue.shift()!;
+            for (const next of neighbours[current]) {
+                if (distance[next] === Infinity) {
+                    distance[next] = distance[current] + 1;
+                    queue.push(next);
+                }
+            }
+        }
+
+        // Start with the nearest clues, and widen the circle until they resolve the target.
+        const byDistance = pool.map((clue, i) => ({ clue, distance: distance[i] }))
+            .sort((x, y) => x.distance - y.distance);
+
+        let candidate: SolverClue[] | null = null;
+        for (const radius of new Set(byDistance.map(entry => entry.distance))) {
+            const within = byDistance.filter(entry => entry.distance <= radius).map(entry => entry.clue);
+            if (forces(within)) {
+                candidate = within;
+                break;
+            }
+        }
+
+        if (!candidate) {
+            return null;
+        }
+
+        // Then drop any clue that isn't needed, furthest first.
+        const needed = [...candidate];
+        for (const clue of [...candidate].reverse()) {
+            const without = needed.filter(other => other !== clue);
+            if (forces(without)) {
+                needed.splice(needed.indexOf(clue), 1);
+            }
+        }
+
+        return needed;
+    }
+
+    /**
+     * Every cell forced by the given clues together with the number of bombs remaining, where the clues may be in separate groups.
+     * Works out each group's possibilities separately, for each number of bombs it might hold, then combines them.
+     */
+    private getForcedWithCount(clues: SolverClue[]): Deductions | null {
+        const results: Deductions = new Map();
+
+        const components = this.getComponents(clues);
         const constrained = new Set(components.flatMap(component => component.flatMap(clue => clue.obscured)));
         const free: number[] = [];
         this.state.forEach((state, index) => {
@@ -414,7 +504,7 @@ class Solver {
             });
 
             if (!completed) {
-                return results;
+                return null;
             }
 
             perComponent.push(byCount);
@@ -497,6 +587,30 @@ class Solver {
 
     /** Every cell forced by the given clues (and optionally the bomb count), as for addForced. Null if the search ran out of budget. */
     private getForced(clues: SolverClue[], useCount = false): Deductions | null {
+        const groups = this.getComponents(clues);
+
+        if (groups.length > 1) {
+            if (useCount) {
+                return this.getForcedWithCount(clues);
+            }
+
+            // Without the bomb count, separate groups of clues can't affect each other.
+            const results: Deductions = new Map();
+            for (const group of groups) {
+                const forced = this.getForcedJointly(group, false);
+                if (!forced) {
+                    return null;
+                }
+                forced.forEach((isBomb, index) => results.set(index, isBomb));
+            }
+            return results;
+        }
+
+        return this.getForcedJointly(clues, useCount);
+    }
+
+    /** As getForced, considering every arrangement of all of the clues' cells at once. Best for a single linked group of clues. */
+    private getForcedJointly(clues: SolverClue[], useCount: boolean): Deductions | null {
         const results: Deductions = new Map();
         const cells = [...new Set(clues.flatMap(clue => clue.obscured))];
         const canBomb = new Array<boolean>(cells.length).fill(false);
@@ -570,18 +684,6 @@ class Solver {
             level,
         });
 
-        // Drop any clue that isn't needed, so the explanation highlights as little as possible.
-        const minimise = (clues: SolverClue[], useCount: boolean) => {
-            const needed = [...clues];
-            for (const clue of clues) {
-                const without = needed.filter(other => other !== clue);
-                if (forces(without, useCount)) {
-                    needed.splice(needed.indexOf(clue), 1);
-                }
-            }
-            return needed;
-        };
-
         const touching = active.filter(clue => clue.obscured.includes(target));
 
         for (const clue of touching) {
@@ -649,19 +751,19 @@ class Solver {
             }
         }
 
+        // Beyond three clues, use the same search as the solver, so a hint never highlights more clues than the puzzle was built to need.
         for (const component of this.getComponents(active)) {
-            if (includesTarget(component) && forces(component, false)) {
-                return explanation(minimise(component, false), false, DeductionLevel.Chain);
+            if (includesTarget(component)) {
+                const clues = this.findSmallestClueSet(target, component, false);
+                if (clues) {
+                    return explanation(clues, false, DeductionLevel.Chain);
+                }
             }
         }
 
-        if (forces(active, true)) {
-            return explanation(minimise(active, true), true, DeductionLevel.Global);
-        }
-
-        // The search couldn't narrow it down: every clue, plus the bomb count.
-        if (this.findGlobal(active).has(target)) {
-            return explanation(active, true, DeductionLevel.Global);
+        const clues = this.findSmallestClueSet(target, active, true);
+        if (clues) {
+            return explanation(clues, true, DeductionLevel.Global);
         }
 
         return null;
