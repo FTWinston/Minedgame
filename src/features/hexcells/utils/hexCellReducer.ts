@@ -112,12 +112,12 @@ export function hexCellReducer(state: CellBoard, action: CellBoardAction): CellB
                         state.cells[hintIndex] = { type: CellType.Hint };
                         state.hintsUsed++;
                     }
-                    else if (state.explanation?.index !== hintIndex) {
-                        // Asking for a hint again explains the current one: highlight the clues that resolve it. This counts as another hint.
+
+                    // Also highlight the clues that let the player work the hinted cell out.
+                    if (state.explanation?.index !== hintIndex) {
                         const explanation = explainCell(state as unknown as SolvableBoard, hintIndex);
                         if (explanation) {
                             state.explanation = { ...explanation, index: hintIndex };
-                            state.hintsUsed++;
                         }
                     }
                     break;
